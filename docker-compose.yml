@@ -1,0 +1,100 @@
+services:
+
+  # Monolith DB — catalog, orders, customers, audit
+  db:
+    image: postgres:15
+    container_name: shopwave-db
+    environment:
+      POSTGRES_DB:       shopwave
+      POSTGRES_USER:     shopwave
+      POSTGRES_PASSWORD: shopwave
+    ports:
+      - "5432:5432"
+    volumes:
+      - shopwave-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopwave -d shopwave"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # LAB-6: Inventory servisi için ayrı PostgreSQL
+  inventory-db:
+    image: postgres:15
+    container_name: shopwave-inventory-db
+    environment:
+      POSTGRES_DB:       shopwave_inventory
+      POSTGRES_USER:     shopwave
+      POSTGRES_PASSWORD: shopwave
+    ports:
+      - "5433:5432"
+    volumes:
+      - shopwave-inventory-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopwave -d shopwave_inventory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  inventory-service:
+    build:
+      context: ./inventory-service
+    container_name: shopwave-inventory-service
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+    environment:
+      DB_HOST:     inventory-db
+      DB_PORT:     5432
+      DB_NAME:     shopwave_inventory
+      DB_USER:     shopwave
+      DB_PASSWORD: shopwave
+      SERVER_PORT: 8081
+      CHAOS_DELAY_ENABLED: "false"
+      CHAOS_DELAY_FIXED_MS: "0"
+      CHAOS_DELAY_JITTER_MS: "0"
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  backend:
+    build:
+      context: ./backend
+    container_name: shopwave-backend
+    depends_on:
+      db:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+    environment:
+      DB_HOST:     db
+      DB_PORT:     5432
+      DB_NAME:     shopwave
+      DB_USER:     shopwave
+      DB_PASSWORD: shopwave
+      SERVER_PORT: 8080
+      SHOPWAVE_INVENTORY_BASE_URL: http://inventory-service:8081
+      SHOPWAVE_INVENTORY_CONNECT_TIMEOUT_MS: "2000"
+      SHOPWAVE_INVENTORY_READ_TIMEOUT_MS: "3000"
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8080
+    container_name: shopwave-frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  shopwave-db-data:
+  shopwave-inventory-db-data:

@@ -1,0 +1,12 @@
+# Build outputs
+backend/target/
+inventory-service/target/
+frontend/dist/
+frontend/node_modules/
+
+# IDE
+.idea/
+
+# OS / logs
+.DS_Store
+*.log
